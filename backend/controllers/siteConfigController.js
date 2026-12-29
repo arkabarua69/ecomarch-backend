@@ -101,7 +101,10 @@ const updateSiteConfig = async (req, res) => {
         const existing = await SiteConfig.findOne().sort('-updatedAt');
         const prev = existing ? existing.toObject() : { ...DEFAULT_CONFIG };
 
-        const update = { updatedAt: new Date() };
+        const update = {
+            ...(existing ? {} : DEFAULT_CONFIG),
+            updatedAt: new Date(),
+        };
 
         // hero — deep merge so a partial update (just image URL) keeps all other fields
         if (body.hero !== undefined) {
