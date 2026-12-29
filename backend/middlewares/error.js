@@ -30,6 +30,17 @@ module.exports = (err, req, res, next) => {
     // Discord alert for genuine server faults only (5xx). Client errors (4xx)
     // are expected and would only spam the channel. Best-effort, never awaited.
     if (err.statusCode >= 500) {
+        const diagnostic = {
+            statusCode: err.statusCode,
+            method: req?.method,
+            path: req?.path,
+            name: err.name,
+            code: err.code,
+            message: String(err.message || 'Internal Server Error')
+                .replace(/(password|token|secret|api[_-]?key)\s*([=:])\s*[^\s,;]+/gi, '$1$2[redacted]')
+                .slice(0, 300),
+        };
+        console.error('[api:error]', JSON.stringify(diagnostic));
         notifyErrorEvent(err, {
             statusCode: err.statusCode,
             method: req?.method,
