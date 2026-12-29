@@ -57,6 +57,10 @@ exports.loginUser = asyncErrorHandler(async (req, res, next) => {
         return next(new ErrorHandler("Invalid email or password", 401));
     }
 
+    if (typeof user.password !== 'string' || !user.password) {
+        return next(new ErrorHandler("Invalid email or password", 401));
+    }
+
     const isPasswordMatched = await user.comparePassword(password);
     if (!isPasswordMatched) {
         const attempts = Number(user.loginAttempts || 0) + 1;

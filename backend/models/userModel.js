@@ -28,8 +28,15 @@ const attachUserMethods = (document) => {
             { expiresIn: process.env.JWT_EXPIRE }
         );
     };
-    document.comparePassword = function (enteredPassword) {
-        return bcrypt.compare(enteredPassword, this.password);
+    document.comparePassword = async function (enteredPassword) {
+        if (typeof enteredPassword !== 'string' || typeof this.password !== 'string' || !this.password) {
+            return false;
+        }
+        try {
+            return await bcrypt.compare(enteredPassword, this.password);
+        } catch (_) {
+            return false;
+        }
     };
     document.getResetPasswordToken = function () {
         const resetToken = crypto.randomBytes(20).toString('hex');
