@@ -1,4 +1,5 @@
 const mysql = require('mysql2/promise');
+const fs = require('node:fs');
 
 const isProduction = process.env.NODE_ENV === 'production';
 const productionRequired = ['DB_HOST', 'DB_USER', 'DB_PASSWORD', 'DB_NAME'];
@@ -18,6 +19,9 @@ const DB_CONFIG = {
     database: process.env.DB_NAME || 'techbazar',
     charset: 'utf8mb4',
     connectionLimit: 10,
+    ssl: process.env.DB_SSL_CA_PATH
+        ? { ca: fs.readFileSync(process.env.DB_SSL_CA_PATH, 'utf8'), rejectUnauthorized: true }
+        : undefined,
 };
 
 let pool;
