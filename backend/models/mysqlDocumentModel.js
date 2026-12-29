@@ -341,7 +341,17 @@ const createDocumentModel = (collectionName) => {
         }
         static async findOneAndUpdate(filter, update, options = {}) {
             const document = await Model.findOne(filter).lean();
-            if (!document) return null;
+            if (!document) {
+                if (!options.upsert) return null;
+                const initial = {};
+                for (const [path, value] of Object.entries(filter || {})) {
+                    if (path.startsWith('$')) continue;
+                    if (value && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)) continue;
+                    setValue(initial, path, value);
+                }
+                await Model.create(applyUpdate(initial, update));
+                return options.new ? Model.findOne(filter).lean() : null;
+            }
             applyUpdate(document, update);
             await Model._saveRaw(document);
             return options.new ? Model.findOne(filter).lean() : document;
