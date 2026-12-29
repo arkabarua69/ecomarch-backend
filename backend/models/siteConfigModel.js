@@ -114,7 +114,7 @@ const DEFAULT_CONFIG = {
         { name: 'Tanvir Ahmed',  district: 'Sylhet',     rating: 4, comment: 'The price is lower than other places and the product is original. Will order again, God willing.', image: '' },
     ],
     branding: {
-        name:       'GeForce 69',
+        name:       'GeForce HuB',
         tagline:    'Smart Gadgets, Trendy Apparels & Best Deals Online',
         logoUrl:    '',
         splashLogoUrl: '',
@@ -123,7 +123,7 @@ const DEFAULT_CONFIG = {
         appLogoUrl: '',
     },
     seo: {
-        titleTemplate: '%s | GeForce 69',
+        titleTemplate: '%s | GeForce HuB',
         // Full default title for the homepage (browser tab + social previews).
         // Mirrored from WebsiteConfig.general.siteTitle; empty means "use the
         // page's own title / brand name".
@@ -155,31 +155,31 @@ const DEFAULT_CONFIG = {
         ],
         faqs: [
             { q: 'What happens when I update my email address (or mobile number)?', a: "Your login email id (or mobile number) changes, likewise. You'll receive all your account related communication on your updated email address (or mobile number)." },
-            { q: 'When will my GeForce 69 account be updated with the new email address (or mobile number)?', a: 'It happens as soon as you confirm the verification code sent to your email (or mobile) and save the changes.' },
-            { q: 'What happens to my existing GeForce 69 account when I update my email address (or mobile number)?', a: "Updating your email address (or mobile number) doesn't invalidate your account. Your account remains fully functional. You'll continue seeing your Order history, saved information and personal details." },
-            { q: 'Does my Seller account get affected when I update my email address?', a: 'Account changes apply to the same GeForce 69 profile and order history.' },
+            { q: 'When will my TechBazar account be updated with the new email address (or mobile number)?', a: 'It happens as soon as you confirm the verification code sent to your email (or mobile) and save the changes.' },
+            { q: 'What happens to my existing TechBazar account when I update my email address (or mobile number)?', a: "Updating your email address (or mobile number) doesn't invalidate your account. Your account remains fully functional. You'll continue seeing your Order history, saved information and personal details." },
+            { q: 'Does my Seller account get affected when I update my email address?', a: "TechBazar has a 'single sign-on' policy. Any changes will reflect in your Seller account also." },
         ],
         footer: {
             columns: [
-                { title: 'about',  links: [{ name: 'Contact Us', redirect: '/track', internal: true },{ name: 'About Us', redirect: '/policy', internal: true },{ name: 'Careers', redirect: '/policy', internal: true },{ name: 'GeForce 69 Stories', redirect: '/policy', internal: true },{ name: 'Press', redirect: '/policy', internal: true },{ name: 'Wholesale', redirect: '/policy', internal: true },{ name: 'Corporate Information', redirect: '/policy', internal: true }] },
+                { title: 'about',  links: [{ name: 'Contact Us', redirect: '/track', internal: true },{ name: 'About Us', redirect: '/policy', internal: true },{ name: 'Careers', redirect: '/policy', internal: true },{ name: 'TechBazar Stories', redirect: '/policy', internal: true },{ name: 'Press', redirect: '/policy', internal: true },{ name: 'TechBazar Wholesale', redirect: '/policy', internal: true },{ name: 'Corporate Information', redirect: '/policy', internal: true }] },
                 { title: 'help',   links: [{ name: 'Payments', redirect: '/policy', internal: true },{ name: 'Shipping', redirect: '/policy', internal: true },{ name: 'Cancellation & Returns', redirect: '/policy', internal: true },{ name: 'FAQ', redirect: '/policy', internal: true }] },
                 { title: 'policy', links: [{ name: 'Return Policy', redirect: '/policy', internal: true },{ name: 'Terms Of Use', redirect: '/policy', internal: true },{ name: 'Security', redirect: '/policy', internal: true },{ name: 'Privacy', redirect: '/policy', internal: true },{ name: 'Sitemap', redirect: '/policy', internal: true },{ name: 'EPR Compliance', redirect: '/policy', internal: true }] },
                 { title: 'social', links: [{ name: 'Facebook', redirect: 'https://www.facebook.com', internal: false },{ name: 'Twitter', redirect: 'https://twitter.com', internal: false },{ name: 'YouTube', redirect: 'https://www.youtube.com', internal: false }] },
             ],
             company: {
-                name:       'GeForce 69',
-                mailUs:     'Bangladesh address not configured',
-                registered: 'Bangladesh address not configured',
-                cin:        '',
-                telephone:  '',
+                name:       'TechBazar Internet Private Limited',
+                mailUs:     'Buildings Alyssa, Begonia &\nClove Embassy Tech Village,\nOuter Ring Road, Devarabeesanahalli Village,\nBengaluru, 560103,\nKarnataka, India',
+                registered: 'Buildings Alyssa, Begonia &\nClove Embassy Tech Village,\nOuter Ring Road, Devarabeesanahalli Village,\nBengaluru, 560103,\nKarnataka, India',
+                cin:        'U51109KA2012PTC066107',
+                telephone:  '18002029898',
             },
             shortcuts: [
-                { label: 'Sell With GeForce 69', href: '/policy', icon: 'Work' },
+                { label: 'Sell On TechBazar', href: '/policy', icon: 'Work' },
                 { label: 'Advertise',          href: '/policy', icon: 'Stars' },
                 { label: 'Gift Cards',         href: '/policy', icon: 'CardGiftcard' },
                 { label: 'Help Center',        href: '/track',  icon: 'Help' },
             ],
-            copyright: 'GeForce 69',
+            copyright: 'TechBazar.com',
             since: 2007,
         },
     },

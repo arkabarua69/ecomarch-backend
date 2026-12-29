@@ -125,7 +125,7 @@ app.use((req, res, next) => {
 
     if (req.method === 'OPTIONS') {
         res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,Accept,X-Requested-With,X-CSRF-Token,X-Idempotency-Key');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,Accept,X-Requested-With,X-CSRF-Token');
         res.setHeader('Access-Control-Max-Age', '86400');
         return res.status(204).end();
     }
@@ -236,9 +236,7 @@ app.get('/api/v1/csrf-token', issueCsrfToken);
 // still apply the exact role/permission check with authorizeRoles().
 app.use('/api/v1/admin', isAuthenticatedUser);
 app.use('/api/v1', (req, res, next) => {
-    if (req.method === 'POST'
-        && (String(req.path || '').endsWith('/store/orders')
-            || String(req.path || '').endsWith('/coupons/validate'))) return next();
+    if (req.method === 'POST' && String(req.path || '').endsWith('/store/orders')) return next();
     return requireCsrf(req, res, next);
 });
 app.use('/api/v1', (req, res, next) => {

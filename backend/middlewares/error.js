@@ -2,6 +2,10 @@ const ErrorHandler = require("../utils/errorHandler");
 const { notifyErrorEvent } = require("../utils/discordNotify");
 
 module.exports = (err, req, res, next) => {
+    if (err?.type === 'entity.too.large' || err?.status === 413) {
+        err.statusCode = 413;
+        err.message = 'Image is too large. Maximum upload size is 32 MB.';
+    }
     err.statusCode = err.statusCode || 500;
     err.message = err.message || "Internal Server Error";
 
@@ -30,6 +34,18 @@ module.exports = (err, req, res, next) => {
     // Discord alert for genuine server faults only (5xx). Client errors (4xx)
     // are expected and would only spam the channel. Best-effort, never awaited.
     if (err.statusCode >= 500) {
+        const safeMessage = String(err.message).replace(
+            /(secret|password|token|authorization|cookie)(["']?\s*[:=]\s*["']?)[^,"'\s}]+/gi,
+            '$1$2[redacted]'
+        );
+        console.error('[api:error]', JSON.stringify({
+            method: req?.method,
+            path: req?.path,
+            statusCode: err.statusCode,
+            name: err.name,
+            code: err.code,
+            message: safeMessage.slice(0, 300),
+        }));
         notifyErrorEvent(err, {
             statusCode: err.statusCode,
             method: req?.method,

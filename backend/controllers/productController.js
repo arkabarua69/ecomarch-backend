@@ -60,7 +60,6 @@ exports.getAllProducts = asyncErrorHandler(async (req, res, next) => {
 
     searchFeature.pagination(resultPerPage);
     products = await searchFeature.query.clone();
-    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=180');
 
     res.status(200).json({
         success: true,
@@ -74,7 +73,6 @@ exports.getAllProducts = asyncErrorHandler(async (req, res, next) => {
 // Get All Products — for sliders (no pagination)
 exports.getProducts = asyncErrorHandler(async (req, res, next) => {
     const products = await Product.find();
-    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     res.status(200).json({
         success: true,
         products,
@@ -87,7 +85,6 @@ exports.getProductDetails = asyncErrorHandler(async (req, res, next) => {
     if (!product) {
         return next(new ErrorHandler("Product Not Found", 404));
     }
-    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     res.status(200).json({
         success: true,
         product,

@@ -21,10 +21,7 @@ exports.getNotifications = asyncErrorHandler(async (req, res) => {
 
 exports.markNotificationRead = asyncErrorHandler(async (req, res) => {
     const filter = { ...audienceFilter(req), _id: req.params.id };
-    const unread = await Notification.findOne(filter);
-    if (unread) {
-        await Notification.updateOne(filter, { $set: { read: true, readAt: new Date() } });
-    }
+    await Notification.updateOne(filter, { $set: { read: true, readAt: new Date() } });
     res.status(200).json({ success: true });
 });
 

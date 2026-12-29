@@ -28,9 +28,7 @@ exports.requireCsrf = (req, res, next) => {
 
     // Guest checkout is an intentionally public order-creation endpoint.
     // It requires idempotency and server-side validation, not a session CSRF cookie.
-    const requestUrl = String(req.originalUrl || req.url || req.path || '').split('?')[0];
-    if (req.method === 'POST' && (req.path === '/store/orders' || requestUrl.endsWith('/api/v1/store/orders') || requestUrl.endsWith('/store/orders'))) return next();
-    if (req.method === 'POST' && (req.path === '/coupons/validate' || requestUrl.endsWith('/api/v1/coupons/validate') || requestUrl.endsWith('/coupons/validate'))) return next();
+    if (req.method === 'POST' && req.path === '/store/orders') return next();
 
     const cookieToken = req.cookies && req.cookies[TOKEN_COOKIE];
     const headerToken = String(req.headers[TOKEN_HEADER] || '').trim();

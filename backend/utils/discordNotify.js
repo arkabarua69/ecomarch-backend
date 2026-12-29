@@ -142,9 +142,9 @@ const resolveSiteName = async () => {
     try {
         const WebsiteConfig = require('../models/websiteConfigModel');
         const cfg = await WebsiteConfig.getCurrentConfig();
-        return str(cfg?.general?.siteName) || 'GeForce 69';
+        return str(cfg?.general?.siteName) || 'GeForce HuB';
     } catch (_) {
-        return 'GeForce 69';
+        return 'GeForce HuB';
     }
 };
 
@@ -168,7 +168,7 @@ const post = (webhookUrl, payload) => new Promise((resolve, reject) => {
         headers: {
             'Content-Type': 'application/json',
             'Content-Length': body.length,
-            'User-Agent': 'GeForce69-Notifier/1.0',
+            'User-Agent': 'GeForceHuB-Notifier/1.0',
         },
     }, (res) => {
         let raw = '';

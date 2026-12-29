@@ -103,12 +103,12 @@ function decrypt(text) {
 const DEFAULT_CONFIG = {
     // General settings
     general: {
-        siteName: 'GeForce 69',
+        siteName: 'GeForce HuB',
         tagline: '',
-        siteTitle: 'GeForce 69 - Best Online Shopping for Gadgets & Fashion in Bangladesh',
+        siteTitle: 'GeForce HuB - Best Online Shopping for Gadgets & Fashion in Bangladesh',
         siteDescription: 'Best electronics and gadgets at affordable prices',
         siteUrl: 'http://localhost:3000',
-        contactEmail: 'support@geforce69.com',
+        contactEmail: 'support@techbazar.com',
         contactPhone: '+8801700000000',
         timezone: 'Asia/Dhaka',
         language: 'en',
@@ -148,8 +148,8 @@ const DEFAULT_CONFIG = {
         smtpSecure: true,
         smtpUsername: '',
         smtpPassword: '', // Will be encrypted
-        smtpFromName: 'GeForce 69',
-        smtpFromEmail: 'noreply@geforce69.com',
+        smtpFromName: 'TechBazar',
+        smtpFromEmail: 'noreply@techbazar.com',
         sendgridApiKey: '', // Will be encrypted
     },
 

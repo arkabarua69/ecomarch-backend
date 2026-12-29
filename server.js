@@ -70,7 +70,7 @@ if (process.env.NODE_ENV === 'production' && serveFrontend) {
     app.get('/', (req, res) => {
         res.json({
             success: true,
-            service: 'GeForce 69 API',
+            service: 'TechBazar API',
             environment: process.env.NODE_ENV || 'development',
         });
     });
