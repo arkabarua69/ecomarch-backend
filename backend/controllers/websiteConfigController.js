@@ -112,7 +112,6 @@ const getWebsiteConfig = asyncErrorHandler(async (req, res, next) => {
     // (passwords, API keys, DB URI) never leave the server.
     const configObj = maskSecrets(config);
 
-    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     res.status(200).json({
         success: true,
         config: configObj
@@ -271,7 +270,7 @@ const getPublicConfig = asyncErrorHandler(async (req, res, next) => {
         },
         branding: {
             ...(configObj.branding || {}),
-            name: configObj.general?.siteName || configObj.branding?.name || 'GeForce 69',
+            name: configObj.general?.siteName || configObj.branding?.name || 'GeForce HuB',
         },
         seo: {
             metaKeywords: configObj.seo?.metaKeywords,

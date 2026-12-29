@@ -24,7 +24,6 @@ exports.isAuthenticatedUser = asyncErrorHandler(async (req, res, next) => {
             return next(new ErrorHandler("User account has been deleted or deactivated", 401));
         }
         if (Number(decodedData.tokenVersion || 0) !== Number(user.tokenVersion || 0)) {
-            res.clearCookie('token', { path: '/' });
             return next(new ErrorHandler("Session is no longer active", 401));
         }
         
@@ -70,10 +69,7 @@ exports.optionalAuth = asyncErrorHandler(async (req, res, next) => {
     try {
         const decodedData = jwt.verify(token, process.env.JWT_SECRET);
         const user = await User.findById(decodedData.id);
-        if (
-            user
-            && Number(decodedData.tokenVersion || 0) === Number(user.tokenVersion || 0)
-        ) req.user = user;
+        if (user) req.user = user;
     } catch (err) {
         // invalid / expired token → treat as guest, don't block checkout
     }

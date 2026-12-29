@@ -60,7 +60,7 @@ const getSiteConfig = async (req, res) => {
         // merge defaults so fields added later (e.g. categories) are
         // still returned for documents saved before the field existed
         const storedConfig = doc.toObject();
-        const generalSiteName = str(storedConfig.general?.siteName) || str(DEFAULT_CONFIG.general?.siteName) || 'GeForce 69';
+        const generalSiteName = str(storedConfig.general?.siteName) || str(DEFAULT_CONFIG.general?.siteName) || 'GeForce HuB';
         const config = {
             ...DEFAULT_CONFIG,
             ...storedConfig,

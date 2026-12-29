@@ -5,15 +5,13 @@ const ErrorHandler = require('../utils/errorHandler');
 const sendEmail = require('../utils/sendEmail');
 const { notifyOrderEvent } = require('../utils/discordNotify');
 const { pushNotification } = require('../utils/notificationService');
-const StoreOrder = require('../models/storeOrderModel');
-const { v4: uuidv4 } = require('uuid');
 
 // Create New Order
 exports.newOrder = asyncErrorHandler(async (req, res, next) => {
     const body = req.body;
-    const { shippingInfo, orderItems, paymentInfo, paymentMethod } = body;
+    const { shippingInfo, orderItems, paymentInfo, totalPrice, paymentMethod } = body;
 
-    if (!shippingInfo || !Array.isArray(orderItems) || !orderItems.length) {
+    if (!shippingInfo || !orderItems || !orderItems.length || !totalPrice) {
         return next(new ErrorHandler("Missing required order fields", 400));
     }
 
@@ -21,93 +19,22 @@ exports.newOrder = asyncErrorHandler(async (req, res, next) => {
         return next(new ErrorHandler("Missing payment information", 400));
     }
 
-    const productIds = orderItems.map((item) => item.product);
-    const products = await Product.find({ _id: { $in: productIds } });
-    const safeOrderItems = [];
-    let serverTotal = 0;
-
-    for (const item of orderItems) {
-        const product = products.find((candidate) => String(candidate._id) === String(item.product));
-        const quantity = Number(item.quantity);
-        if (!product) {
-            return next(new ErrorHandler("One or more products could not be found", 400));
-        }
-        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10) {
-            return next(new ErrorHandler("Quantity must be a whole number between 1 and 10", 400));
-        }
-        if (Number(product.stock) < quantity) {
-            return next(new ErrorHandler(`${product.name} does not have enough stock`, 409));
-        }
-
-        const price = Number(product.price);
-        if (!Number.isFinite(price) || price < 0) {
-            return next(new ErrorHandler(`${product.name} has an invalid price`, 400));
-        }
-        safeOrderItems.push({
-            name: product.name,
-            price,
-            quantity,
-            image: product.images && product.images[0] ? product.images[0].url : '',
-            product: product._id,
-        });
-        serverTotal += price * quantity;
+    const orderExist = await Order.findOne({ paymentInfo });
+    if (orderExist) {
+        return next(new ErrorHandler("Order Already Placed", 400));
     }
 
-    const legacyOrderId = `GV-${uuidv4().replace(/-/g, '').slice(-12).toUpperCase()}`;
-    const groupId = uuidv4();
-
-    const district = String(shippingInfo.city || '').trim();
-    const zone = district && district !== 'Dhaka' ? 'outside-dhaka' : 'inside-dhaka';
-    let deliveryCharge = zone === 'inside-dhaka' ? 70 : 130;
-    try {
-        const SiteConfig = require('../models/siteConfigModel');
-        const settings = await SiteConfig.findOne().sort('-updatedAt');
-        if (settings?.delivery) {
-            deliveryCharge = zone === 'inside-dhaka'
-                ? Number(settings.delivery.insideDhaka) || 70
-                : Number(settings.delivery.outsideDhaka) || 130;
-        }
-    } catch (_) { /* Use delivery defaults if settings are unavailable. */ }
-
-    const created = await StoreOrder.insertMany(safeOrderItems.map((item) => ({
-        groupId,
-        orderId: legacyOrderId,
+    const order = await Order.create({
+        shippingInfo,
+        orderItems,
+        paymentInfo,
+        totalPrice,
+        // COD is unpaid on placement — paidAt is only stamped when the money
+        // has actually been received (bKash / Nagad / Rocket advance payments).
+        ...(paymentMethod === "COD" ? {} : { paidAt: Date.now() }),
+        paymentMethod: paymentMethod || "COD",
         user: req.user._id,
-        product: {
-            productId: item.product,
-            name: item.name,
-            image: item.image,
-        },
-        customer: {
-            name: req.user.name,
-            phone: String(shippingInfo.phoneNo || ''),
-            address: shippingInfo.address || '',
-            division: shippingInfo.state || '',
-            district,
-            area: '',
-        },
-        payment: {
-            method: paymentMethod || 'COD',
-            transactionId: String(paymentInfo.id || ''),
-            verified: paymentMethod !== 'COD' ? paymentInfo.status === 'paid' : false,
-        },
-        delivery: {
-            zone,
-            charge: deliveryCharge,
-            paidByCustomer: paymentMethod !== 'COD',
-        },
-        pricing: {
-            quantity: item.quantity,
-            sellingPrice: item.price,
-            total: item.price * item.quantity,
-        },
-        status: 'PENDING_APPROVAL',
-        fulfilment: 'PLACED',
-    })));
-
-    for (const item of safeOrderItems) {
-        await updateStock(item.product, item.quantity);
-    }
+    });
 
     // Send confirmation email — non-blocking, don't fail order on email error
     sendEmail({
@@ -117,25 +44,19 @@ exports.newOrder = asyncErrorHandler(async (req, res, next) => {
             name: req.user.name,
             shippingInfo,
             orderItems,
-            totalPrice: serverTotal,
-            oid: legacyOrderId,
+            totalPrice,
+            oid: order._id,
         },
     }).catch((err) => {
-        console.error(`Order confirmation email failed for order ${legacyOrderId}:`, err.message);
+        console.error(`Order confirmation email failed for order ${order._id}:`, err.message);
     });
 
     // Discord: new order (best-effort, non-blocking)
-    notifyOrderEvent('created', {
-        _id: groupId,
-        groupId,
-        orderId: legacyOrderId,
-        customer: { ...shippingInfo, name: req.user.name, email: req.user.email },
-        pricing: { quantity: safeOrderItems.reduce((sum, item) => sum + item.quantity, 0), total: serverTotal },
-    }).catch(() => {});
+    notifyOrderEvent('created', { ...order.toObject(), customer: { ...shippingInfo, name: req.user.name, email: req.user.email } }).catch(() => {});
     pushNotification({
         audience: 'admin',
         title: 'New order received',
-        message: `${req.user.name || 'A customer'} placed order #${legacyOrderId}`,
+        message: `${req.user.name || 'A customer'} placed order #${String(order._id).slice(-6).toUpperCase()}`,
         type: 'order',
         link: '/admin/orders',
     });
@@ -143,16 +64,14 @@ exports.newOrder = asyncErrorHandler(async (req, res, next) => {
         audience: 'user',
         userId: req.user._id,
         title: 'Order placed',
-        message: `Your order #${legacyOrderId} was placed successfully.`,
+        message: `Your order #${String(order._id).slice(-6).toUpperCase()} was placed successfully.`,
         type: 'order',
         link: '/orders',
     });
 
     res.status(201).json({
         success: true,
-        orderId: legacyOrderId,
-        groupId,
-        orderIds: created.map((entry) => entry._id),
+        order,
     });
 });
 
@@ -214,6 +133,10 @@ exports.updateOrder = asyncErrorHandler(async (req, res, next) => {
 
     if (status === "Shipped") {
         order.shippedAt = Date.now();
+        // Use Promise.all to run stock updates in parallel and catch any failures
+        await Promise.all(
+            order.orderItems.map((item) => updateStock(item.product, item.quantity))
+        );
     }
 
     order.orderStatus = status;
@@ -244,12 +167,10 @@ exports.updateOrder = asyncErrorHandler(async (req, res, next) => {
 async function updateStock(id, quantity) {
     const product = await Product.findById(id);
     if (!product) {
-        throw new Error(`updateStock: Product ${id} not found`);
+        console.error(`updateStock: Product ${id} not found`);
+        return;
     }
-    if (Number(product.stock) < quantity) {
-        throw new Error(`updateStock: insufficient stock for product ${id}`);
-    }
-    product.stock = Number(product.stock) - quantity;
+    product.stock = Math.max(0, product.stock - quantity);
     await product.save({ validateBeforeSave: false });
 }
 

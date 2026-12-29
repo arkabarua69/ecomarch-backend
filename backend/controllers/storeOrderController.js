@@ -5,9 +5,6 @@ const { notifyOrderEvent } = require('../utils/discordNotify');
 const { sign: signTrackingToken, verify: verifyTrackingToken } = require('../utils/trackingToken');
 const { cacheGet, cacheSet } = require('../utils/redis');
 const { getConfig, placeOrder } = require('../utils/businessKoro');
-const { pushNotification } = require('../utils/notificationService');
-const Coupon = require('../models/couponModel');
-const { normalizeCode, getCouponDiscount } = require('./couponController');
 
 const BENGALI_DIGITS = '০১২৩৪৫৬৭৮৯';
 
@@ -63,7 +60,6 @@ const getStoreConfig = async (req, res) => {
         rocketNumber: (settings && settings.payment && settings.payment.rocketNumber) || process.env.PAYMENT_ROCKET_NUMBER || '',
     };
 
-    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     return res.status(200).json({
         success: true,
         currency: 'BDT',
@@ -79,9 +75,8 @@ const getStoreConfig = async (req, res) => {
 // Saves the order in our database with status PENDING_APPROVAL; an admin then
 // approves or cancels it from the Store Orders page.
 const createStoreOrder = async (req, res) => {
-    const reservedStock = [];
     try {
-        const { items, customer = {}, payment = {}, delivery = {}, couponCode } = req.body || {};
+        const { items, customer = {}, payment = {}, delivery = {} } = req.body || {};
         const idempotencyKey = String(req.get('x-idempotency-key') || '').trim();
         if (!/^[A-Za-z0-9._-]{16,128}$/.test(idempotencyKey)) {
             return res.status(400).json({ success: false, message: 'A unique idempotency key is required.' });
@@ -135,11 +130,7 @@ const createStoreOrder = async (req, res) => {
         // payment method or contact the admin on WhatsApp first.
         // Admins can always use COD.
         if (method === 'COD') {
-            const codOk = req.user && (
-                req.user.role === 'admin'
-                || req.user.role === 'superadmin'
-                || req.user.codAllowed === true
-            );
+            const codOk = req.user && (req.user.role === 'admin' || req.user.codAllowed === true);
             if (!codOk) {
                 return res.status(403).json({
                     success: false,
@@ -162,18 +153,14 @@ const createStoreOrder = async (req, res) => {
 
         for (const item of items) {
             const product = products.find((p) => String(p._id) === String(item.productId));
-            const quantity = Number(item.quantity);
+            const quantity = Math.max(1, Math.min(10, Number(item.quantity) || 1));
 
-            if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10) {
-                notOrderable.push(`${item.productId || 'Unknown product'} (invalid quantity)`);
-                continue;
-            }
             if (!product) {
                 notOrderable.push(item.productId);
                 continue;
             }
-            if (Number(product.stock) < quantity) {
-                notOrderable.push(`${product.name} (only ${Number(product.stock) || 0} in stock)`);
+            if (product.stock < 1) {
+                notOrderable.push(`${product.name} (out of stock)`);
                 continue;
             }
             if (product.bkCostPrice && product.price <= product.bkCostPrice) {
@@ -190,110 +177,14 @@ const createStoreOrder = async (req, res) => {
             return res.status(400).json({ success: false, message: `These items cannot be ordered: ${notOrderable.join(', ')}` });
         }
 
-        for (const { product, quantity } of orderItems) {
-            const reserved = await Product.updateOne(
-                { _id: product._id, stock: { $gte: quantity } },
-                { $inc: { stock: -quantity } }
-            );
-            if (!reserved.matchedCount) {
-                for (const reservedItem of reservedStock) {
-                    await Product.updateOne(
-                        { _id: reservedItem.productId },
-                        { $inc: { stock: reservedItem.quantity } }
-                    ).catch(() => {});
-                }
-                return res.status(409).json({ success: false, message: `${product.name} no longer has enough stock.` });
-            }
-            reservedStock.push({ productId: product._id, quantity });
-        }
-
         const groupId = uuidv4();
         const orderId = `GV-${groupId.replace(/-/g, '').slice(-12).toUpperCase()}`;
         const trackingToken = signTrackingToken(groupId);
         const customerDoc = { name, phone, address, division, district, area };
-        const paymentDoc = { method, transactionId, coupon: appliedCoupon };
+        const paymentDoc = { method, transactionId };
         const deliveryDoc = { zone, charge: deliveryCharge, paidByCustomer: method !== 'COD' };
 
         const itemsTotal = orderItems.reduce((sum, { quantity, sellingPrice }) => sum + sellingPrice * quantity, 0);
-        let couponDiscount = 0;
-        let appliedCoupon = null;
-        if (couponCode) {
-            const code = normalizeCode(couponCode);
-            const coupon = await Coupon.findOne({ code });
-            if (!coupon) return res.status(400).json({ success: false, message: 'Coupon code is invalid.' });
-            if (!coupon.active) return res.status(400).json({ success: false, message: 'This coupon is not active.' });
-
-            const now = Date.now();
-            if (coupon.startsAt && new Date(coupon.startsAt).getTime() > now) {
-                return res.status(400).json({ success: false, message: 'This coupon is not available yet.' });
-            }
-            if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() < now) {
-                return res.status(400).json({ success: false, message: 'This coupon has expired.' });
-            }
-            const usedCount = Number(coupon.usedCount) || 0;
-            const usageLimit = Number(coupon.usageLimit) || 0;
-            if (usageLimit > 0 && usedCount >= usageLimit) {
-                return res.status(400).json({ success: false, message: 'This coupon has reached its usage limit.' });
-            }
-            const minSubtotal = Number(coupon.minSubtotal) || 0;
-            if (itemsTotal < minSubtotal) {
-                return res.status(400).json({ success: false, message: `Minimum cart amount is Tk ${minSubtotal.toLocaleString()}.` });
-            }
-            if (req.user) {
-                const perUserLimit = Number(coupon.perUserLimit) || 0;
-                if (perUserLimit > 0) {
-                    const usage = (coupon.usedBy || []).find((entry) => String(entry.userId) === String(req.user._id));
-                    if (usage && Number(usage.count) >= perUserLimit) {
-                        return res.status(400).json({ success: false, message: 'You have already used this coupon.' });
-                    }
-                }
-            }
-            couponDiscount = getCouponDiscount(coupon, itemsTotal);
-            appliedCoupon = {
-                _id: String(coupon._id),
-                code: coupon.code,
-                type: coupon.type,
-                value: Number(coupon.value) || 0,
-                discount: couponDiscount,
-            };
-            if (couponDiscount <= 0) {
-                return res.status(400).json({ success: false, message: 'This coupon cannot be applied to the current cart.' });
-            }
-        }
-
-        const consumeAppliedCoupon = async () => {
-            if (!appliedCoupon) return;
-            const coupon = await Coupon.findById(appliedCoupon._id);
-            if (!coupon) return;
-            coupon.usedCount = (Number(coupon.usedCount) || 0) + 1;
-            if (req.user) {
-                const usedBy = Array.isArray(coupon.usedBy) ? coupon.usedBy : [];
-                const usage = usedBy.find((entry) => String(entry.userId) === String(req.user._id));
-                if (usage) usage.count = (Number(usage.count) || 0) + 1;
-                else usedBy.push({ userId: String(req.user._id), count: 1 });
-                coupon.usedBy = usedBy;
-            }
-            await coupon.save();
-        };
-        const adminQueueDocs = orderItems.map(({ product, quantity, sellingPrice }) => ({
-            groupId,
-            orderId,
-            user: null,
-            product: {
-                productId: product._id,
-                name: product.name,
-                image: product.images && product.images[0] ? product.images[0].url : '',
-            },
-            customer: customerDoc,
-            payment: paymentDoc,
-            delivery: deliveryDoc,
-            pricing: {
-                quantity,
-                sellingPrice,
-                total: sellingPrice * quantity,
-                discount: couponDiscount > 0 ? couponDiscount : 0,
-            },
-        }));
 
         const forwardToBusinessKoro = async () => {
             try {
@@ -327,41 +218,42 @@ const createStoreOrder = async (req, res) => {
         };
 
         // ── Logged-in buyer → account order (Online Orders page) ──────────
-        // Store every logged-in buyer order in the same Store Orders table used
-        // by the admin and guest checkout. The classic orders table is no longer
-        // written by checkout.
+        // Saves into the classic Order model so it shows in the admin's Online
+        // Orders list, the buyer's account history and the account page.
         if (req.user) {
-            const accountQueueDocs = adminQueueDocs.map((doc) => ({
-                ...doc,
+            const Order = require('../models/orderModel');
+            const accountOrder = await Order.create({
+                orderId,
+                shippingInfo: {
+                    address: `${address}${area ? `, ${area}` : ''}`,
+                    city: district,
+                    state: division,
+                    country: 'Bangladesh',
+                    pincode: 0,
+                    phoneNo: Number(phone) || 0,
+                },
+                orderItems: orderItems.map(({ product, quantity, sellingPrice }) => ({
+                    name: product.name,
+                    price: sellingPrice,
+                    quantity,
+                    image: product.images && product.images[0] ? product.images[0].url : '',
+                    product: product._id,
+                })),
                 user: req.user._id,
-            }));
-            const created = await StoreOrder.insertMany(accountQueueDocs);
-            await consumeAppliedCoupon();
-
-            pushNotification({
-                audience: 'admin',
-                title: 'New order received',
-                message: `${customerDoc.name} placed order ${orderId}.`,
-                type: 'order',
-                link: '/admin/orders',
-            }).catch(() => {});
-            pushNotification({
-                audience: 'user',
-                userId: String(req.user._id),
-                title: 'Order placed',
-                message: `Your order ${orderId} was placed successfully.`,
-                type: 'order',
-                link: '/orders',
-            }).catch(() => {});
+                paymentInfo: {
+                    id: transactionId || `COD-${groupId.slice(0, 8)}`,
+                    status: method === 'COD' ? 'Pending' : 'Paid',
+                },
+                paymentMethod: method,
+                ...(method === 'COD' ? {} : { paidAt: Date.now() }),
+                totalPrice: itemsTotal + deliveryCharge,
+                orderStatus: 'Processing',
+            });
 
             notifyOrderEvent('created', {
-                _id: groupId,
-                groupId,
+                ...accountOrder.toObject(),
                 orderId,
-                customer: customerDoc,
-                payment: paymentDoc,
-                delivery: deliveryDoc,
-                status: 'PENDING_APPROVAL',
+                customer: { ...customerDoc, name: req.user.name, email: req.user.email },
                 pricing: { quantity: orderItems.reduce((s, i) => s + i.quantity, 0), total: itemsTotal + deliveryCharge },
                 orderItems: orderItems.map(({ product, quantity, sellingPrice }) => ({ name: product.name, price: sellingPrice, quantity })),
                 product: { name: orderItems[0]?.product?.name, image: orderItems[0]?.product?.images?.[0]?.url },
@@ -377,13 +269,11 @@ const createStoreOrder = async (req, res) => {
                 status: 'Processing',
                 summary: {
                     itemsTotal,
-                    couponDiscount,
-                    coupon: appliedCoupon?.code || '',
                     deliveryCharge,
-                    grandTotal: itemsTotal - couponDiscount + deliveryCharge,
+                    grandTotal: itemsTotal + deliveryCharge,
                     currency: 'BDT',
                 },
-                orderIds: created.map((o) => o._id),
+                orderIds: [accountOrder._id],
             };
             const supplierPayload = await forwardToBusinessKoro();
             if (supplierPayload) responsePayload.supplierOrder = supplierPayload;
@@ -392,16 +282,26 @@ const createStoreOrder = async (req, res) => {
         }
 
         // ── Guest → store order (Store Orders page, admin approves) ────────
-        const docs = adminQueueDocs;
+        const docs = orderItems.map(({ product, quantity, sellingPrice }) => ({
+            groupId,
+            orderId,
+            user: null,
+            product: {
+                productId: product._id,
+                name: product.name,
+                image: product.images && product.images[0] ? product.images[0].url : '',
+            },
+            customer: customerDoc,
+            payment: paymentDoc,
+            delivery: deliveryDoc,
+            pricing: {
+                quantity,
+                sellingPrice,
+                total: sellingPrice * quantity,
+            },
+        }));
+
         const created = await StoreOrder.insertMany(docs);
-        await consumeAppliedCoupon();
-        pushNotification({
-            audience: 'admin',
-            title: 'New order received',
-            message: `${customerDoc.name} placed order ${orderId}.`,
-            type: 'order',
-            link: '/admin/orders',
-        }).catch(() => {});
 
         // Discord: announce the new order in the orders channel (best-effort).
         // One message per order group, listing every line item.
@@ -435,10 +335,8 @@ const createStoreOrder = async (req, res) => {
             status: 'PENDING_APPROVAL',
             summary: {
                 itemsTotal,
-                couponDiscount,
-                coupon: appliedCoupon?.code || '',
                 deliveryCharge,
-                grandTotal: itemsTotal - couponDiscount + deliveryCharge,
+                grandTotal: itemsTotal + deliveryCharge,
                 currency: 'BDT',
             },
             orderIds: created.map((o) => o._id),
@@ -448,9 +346,6 @@ const createStoreOrder = async (req, res) => {
         await cacheSet(`order:${idempotencyKey}`, responsePayload, 24 * 60 * 60);
         return res.status(201).json(responsePayload);
     } catch (err) {
-        for (const { productId, quantity } of reservedStock) {
-            await Product.updateOne({ _id: productId }, { $inc: { stock: quantity } }).catch(() => {});
-        }
         console.error('[store-order] create failed:', {
             message: err.message,
             code: err.code,
@@ -500,7 +395,7 @@ const getStoreOrderGroup = async (req, res) => {
 // GET /api/v1/admin/store/orders  (admin)
 const getStoreOrders = async (req, res) => {
     try {
-        const orders = await StoreOrder.find({})
+        const orders = await StoreOrder.find({ user: null })
             .sort('-createdAt')
             .limit(200)
             .populate('user', 'name email');
@@ -529,44 +424,9 @@ const approveStoreOrder = async (req, res) => {
         order.status = 'APPROVED';
         order.approvedBy = req.user && req.user.id;
         await order.save();
-        if (order.groupId) {
-            if (fulfilment !== undefined) {
-                await StoreOrder.updateMany(
-                    { groupId: order.groupId },
-                    { $set: { fulfilment } }
-                );
-            }
-            if (paymentVerified !== undefined) {
-                await StoreOrder.updateMany(
-                    { groupId: order.groupId },
-                    { $set: { 'payment.verified': !!paymentVerified, 'payment.verifiedAt': paymentVerified ? new Date() : undefined } }
-                );
-            }
-        }
-        if (order.groupId) {
-            await StoreOrder.updateMany(
-                { groupId: order.groupId },
-                { $set: { status: 'APPROVED', approvedBy: req.user && req.user.id } }
-            );
-        }
 
         // Discord: order approved by an admin
         notifyOrderEvent('approved', order.toObject(), { by: req.user?.email }).catch(() => {});
-        pushNotification({
-            audience: 'admin',
-            title: 'Order approved',
-            message: `Order ${order.orderId} was approved.`,
-            type: 'order',
-            link: '/admin/orders',
-        }).catch(() => {});
-        pushNotification({
-            audience: 'user',
-            userId: String(order.user || ''),
-            title: 'Order approved',
-            message: `Your order ${order.orderId} was approved.`,
-            type: 'order',
-            link: '/orders',
-        }).catch(() => {});
 
         return res.status(200).json({ success: true, order });
     } catch (err) {
@@ -591,43 +451,9 @@ const cancelStoreOrder = async (req, res) => {
         order.status = 'CANCELLED';
         order.fulfilment = 'CANCELLED';
         await order.save();
-        if (order.groupId) {
-            await StoreOrder.updateMany(
-                { groupId: order.groupId },
-                { $set: { status: 'CANCELLED', fulfilment: 'CANCELLED' } }
-            );
-        }
-        const groupOrders = order.groupId
-            ? await StoreOrder.find({ groupId: order.groupId })
-            : [order];
-        for (const groupOrder of groupOrders) {
-            const productId = groupOrder.product?.productId;
-            const quantity = Number(groupOrder.pricing?.quantity || 0);
-            if (productId && quantity > 0) {
-                await Product.updateOne(
-                    { _id: productId },
-                    { $inc: { stock: quantity } }
-                ).catch(() => {});
-            }
-        }
 
         // Discord: order cancelled by an admin
         notifyOrderEvent('cancelled', order.toObject(), { by: req.user?.email }).catch(() => {});
-        pushNotification({
-            audience: 'admin',
-            title: 'Order cancelled',
-            message: `Order ${order.orderId} was cancelled.`,
-            type: 'order',
-            link: '/admin/orders',
-        }).catch(() => {});
-        pushNotification({
-            audience: 'user',
-            userId: String(order.user || ''),
-            title: 'Order cancelled',
-            message: `Your order ${order.orderId} was cancelled.`,
-            type: 'order',
-            link: '/orders',
-        }).catch(() => {});
 
         return res.status(200).json({ success: true, order });
     } catch (err) {
@@ -662,8 +488,6 @@ const trackStoreOrder = async (req, res) => {
             const list = groups[gid];
             const itemsTotal = list.reduce((sum, o) => sum + o.pricing.total, 0);
             const deliveryCharge = list[0].delivery.charge;
-            const coupon = list[0].payment?.coupon || null;
-            const couponDiscount = Number(coupon?.discount) || 0;
             return {
                 reference: gid,
                 status: list.every((o) => o.status === 'APPROVED' || o.status === 'CANCELLED')
@@ -730,132 +554,14 @@ const updateFulfilmentStatus = async (req, res) => {
                 by: req.user?.email,
                 status: `${previousFulfilment} → ${fulfilment}`,
             }).catch(() => {});
-            pushNotification({
-                audience: 'user',
-                userId: String(order.user || ''),
-                title: fulfilment === 'DELIVERED'
-                    ? 'Order delivered'
-                    : fulfilment === 'SHIPPED'
-                        ? 'Order shipped'
-                        : 'Order status updated',
-                message: fulfilment === 'DELIVERED'
-                    ? `Your order ${order.orderId} has been delivered.`
-                    : fulfilment === 'SHIPPED'
-                        ? `Your order ${order.orderId} is in delivery.`
-                        : `Your order ${order.orderId} status changed to ${fulfilment}.`,
-                type: 'order',
-                link: '/orders',
-            }).catch(() => {});
-            pushNotification({
-                audience: 'admin',
-                title: fulfilment === 'DELIVERED'
-                    ? 'Order delivered'
-                    : fulfilment === 'SHIPPED'
-                        ? 'Order shipped'
-                        : 'Order status updated',
-                message: `Order ${order.orderId} status changed to ${fulfilment}.`,
-                type: 'order',
-                link: '/admin/orders',
-            }).catch(() => {});
         }
         if (verifiedChanged && order.payment.verified) {
             notifyOrderEvent('payment_verified', order.toObject(), { by: req.user?.email }).catch(() => {});
-            pushNotification({
-                audience: 'user',
-                userId: String(order.user || ''),
-                title: 'Payment verified',
-                message: `Payment for order ${order.orderId} has been verified.`,
-                type: 'order',
-                link: '/orders',
-            }).catch(() => {});
-            pushNotification({
-                audience: 'admin',
-                title: 'Payment verification updated',
-                message: `TrxID for order ${order.orderId} was verified by ${req.user?.email || 'admin'}.`,
-                type: 'order',
-                link: '/admin/orders',
-            }).catch(() => {});
         }
 
         return res.status(200).json({ success: true, order });
     } catch (err) {
         console.log(`Update fulfilment status error: ${err.message}`);
-        return res.status(500).json({ success: false, message: err.message });
-    }
-};
-
-// Logged-in order detail, normalized to the existing user invoice shape.
-const getMyStoreOrderDetail = async (req, res) => {
-    try {
-        const id = String(req.params.id || '').trim();
-        let orders = await StoreOrder.find({ groupId: id }).sort('-createdAt');
-        if (!orders.length) orders = await StoreOrder.find({ orderId: id }).sort('-createdAt');
-        if (!orders.length) orders = await StoreOrder.find({ _id: id }).sort('-createdAt');
-        if (!orders.length) {
-            return res.status(404).json({ success: false, message: 'Order Not Found' });
-        }
-
-        const isAdmin = ['admin', 'superadmin'].includes(req.user.role);
-        const ownerId = orders.find((order) => order.user)?.user;
-        if (!isAdmin && (!ownerId || String(ownerId) !== String(req.user._id))) {
-            return res.status(403).json({ success: false, message: 'Not authorized to view this order' });
-        }
-
-        const list = orders;
-        const itemsTotal = list.reduce((sum, order) => sum + order.pricing.total, 0);
-        const deliveryCharge = list[0].delivery.charge;
-        const coupon = list[0].payment?.coupon || null;
-        const couponDiscount = Number(coupon?.discount) || 0;
-        const status = list.every((order) => order.status === 'CANCELLED') ? 'CANCELLED'
-            : list.every((order) => order.status === 'APPROVED' || order.status === 'CANCELLED')
-                && list.some((order) => order.status === 'APPROVED') ? 'APPROVED'
-                : 'PENDING_APPROVAL';
-        const fulfilment = list[0].fulfilment || 'PLACED';
-        const payload = {
-            _id: list[0].groupId,
-            groupId: list[0].groupId,
-            orderId: list[0].orderId,
-            createdAt: list[0].createdAt,
-            status,
-            orderStatus: status === 'CANCELLED' ? 'Cancelled'
-                : fulfilment === 'DELIVERED' ? 'Delivered'
-                    : fulfilment === 'SHIPPED' ? 'Shipped'
-                        : 'Processing',
-            shippingInfo: {
-                address: list[0].customer.address || '',
-                city: list[0].customer.district || '',
-                state: list[0].customer.division || '',
-                phoneNo: list[0].customer.phone || '',
-                country: 'Bangladesh',
-            },
-            paymentInfo: {
-                id: list[0].payment.transactionId || '',
-                status: list[0].payment.verified
-                    ? 'Paid'
-                    : list[0].payment.method === 'COD' ? 'Pending' : 'Unverified',
-            },
-            payment: {
-                method: list[0].payment.method,
-                verified: !!list[0].payment.verified,
-                transactionId: list[0].payment.transactionId || '',
-            },
-            paymentMethod: list[0].payment.method,
-            coupon,
-            couponDiscount,
-            coupon,
-            couponDiscount,
-            orderItems: list.map((order) => ({
-                name: order.product.name,
-                price: order.pricing.sellingPrice,
-                quantity: order.pricing.quantity,
-                image: order.product.image,
-                product: order.product.productId,
-            })),
-            totalPrice: itemsTotal - couponDiscount + deliveryCharge,
-        };
-        return res.status(200).json({ success: true, order: payload });
-    } catch (err) {
-        console.log(`Store order detail error: ${err.message}`);
         return res.status(500).json({ success: false, message: err.message });
     }
 };
@@ -881,40 +587,18 @@ const getMyStoreOrders = async (req, res) => {
             const itemsTotal = list.reduce((sum, o) => sum + o.pricing.total, 0);
             const deliveryCharge = list[0].delivery.charge;
             const allCancelled = list.every((o) => o.status === 'CANCELLED');
-            const status = allCancelled ? 'CANCELLED'
-                : list.every((o) => o.status === 'APPROVED' || o.status === 'CANCELLED')
-                    && list.some((o) => o.status === 'APPROVED') ? 'APPROVED'
-                    : 'PENDING_APPROVAL';
-            const fulfilment = list.some((o) => o.status === 'CANCELLED') ? 'CANCELLED'
-                : list.map((o) => o.fulfilment || 'PLACED')
-                    .sort((a, b) => ['PLACED', 'CONFIRMED', 'SHIPPED', 'DELIVERED'].indexOf(a) - ['PLACED', 'CONFIRMED', 'SHIPPED', 'DELIVERED'].indexOf(b))[0];
             return {
-                _id: gid,
                 groupId: gid,
                 orderId: list[0].orderId || `TB-${String(gid).slice(-4).toUpperCase()}`,
-                status,
-                orderStatus: fulfilment === 'CANCELLED' ? 'Cancelled'
-                    : fulfilment === 'DELIVERED' ? 'Delivered'
-                        : fulfilment === 'SHIPPED' ? 'Shipped'
-                            : 'Processing',
-                fulfilment,
+                status: allCancelled ? 'CANCELLED'
+                    : list.every((o) => o.status === 'APPROVED' || o.status === 'CANCELLED')
+                        && list.some((o) => o.status === 'APPROVED') ? 'APPROVED'
+                        : 'PENDING_APPROVAL',
+                fulfilment: list.some((o) => o.status === 'CANCELLED') ? 'CANCELLED'
+                    : list.map((o) => o.fulfilment || 'PLACED')
+                        .sort((a, b) => ['PLACED', 'CONFIRMED', 'SHIPPED', 'DELIVERED'].indexOf(a) - ['PLACED', 'CONFIRMED', 'SHIPPED', 'DELIVERED'].indexOf(b))[0],
                 placedAt: list[0].createdAt,
-                createdAt: list[0].createdAt,
                 payment: { method: list[0].payment.method, verified: !!list[0].payment.verified },
-                paymentInfo: {
-                    id: list[0].payment.transactionId || '',
-                    status: list[0].payment.verified
-                        ? 'Paid'
-                        : list[0].payment.method === 'COD' ? 'Pending' : 'Unverified',
-                },
-                paymentMethod: list[0].payment.method,
-                shippingInfo: {
-                    address: list[0].customer.address || '',
-                    city: list[0].customer.district || '',
-                    state: list[0].customer.division || '',
-                    phoneNo: list[0].customer.phone || '',
-                    country: 'Bangladesh',
-                },
                 customer: list[0].customer,
                 delivery: { zone: list[0].delivery.zone, charge: deliveryCharge },
                 items: list.map((o) => ({
@@ -926,15 +610,7 @@ const getMyStoreOrders = async (req, res) => {
                     status: o.status,
                     fulfilment: o.fulfilment || 'PLACED',
                 })),
-                orderItems: list.map((o) => ({
-                    name: o.product.name,
-                    price: o.pricing.sellingPrice,
-                    quantity: o.pricing.quantity,
-                    image: o.product.image,
-                    product: o.product.productId,
-                })),
-                totalPrice: itemsTotal - couponDiscount + deliveryCharge,
-                summary: { itemsTotal, couponDiscount, coupon: coupon?.code || '', deliveryCharge, grandTotal: itemsTotal - couponDiscount + deliveryCharge, currency: 'BDT' },
+                summary: { itemsTotal, deliveryCharge, grandTotal: itemsTotal + deliveryCharge, currency: 'BDT' },
             };
         });
 
@@ -955,5 +631,4 @@ module.exports = {
     trackStoreOrder,
     updateFulfilmentStatus,
     getMyStoreOrders,
-    getMyStoreOrderDetail,
 };

@@ -19,15 +19,7 @@ const {
     trackStoreOrder,
     updateFulfilmentStatus,
     getMyStoreOrders,
-    getMyStoreOrderDetail,
 } = require('../controllers/storeOrderController');
-const {
-    validateCouponDocument,
-    getCoupons,
-    createCoupon,
-    updateCoupon,
-    deleteCoupon,
-} = require('../controllers/couponController');
 
 // Checkout: logged-in buyers get their order linked to the account, guests
 // still order without an account (optionalAuth never blocks the request).
@@ -38,16 +30,6 @@ router.route('/store/orders/:groupId').get(getStoreOrderGroup);
 router.route('/store/track').get(trackStoreOrder);
 // Logged-in user's own store orders (account page)
 router.route('/store/my-orders').get(isAuthenticatedUser, getMyStoreOrders);
-router.route('/store/orders/detail/:id').get(isAuthenticatedUser, getMyStoreOrderDetail);
-
-// Coupon validation (public/optional account; server-side limits are enforced)
-router.route('/coupons/validate').post(optionalAuth, validateCouponDocument);
-
-// Admin coupon management
-router.route('/admin/coupons').get(isAuthenticatedUser, authorizeRoles('admin'), getCoupons);
-router.route('/admin/coupons').post(isAuthenticatedUser, authorizeRoles('admin'), createCoupon);
-router.route('/admin/coupons/:id').put(isAuthenticatedUser, authorizeRoles('admin'), updateCoupon);
-router.route('/admin/coupons/:id').delete(isAuthenticatedUser, authorizeRoles('admin'), deleteCoupon);
 
 // Admin: approve, cancel, fulfilment status
 router.route('/admin/store/orders').get(isAuthenticatedUser, authorizeRoles('admin'), getStoreOrders);

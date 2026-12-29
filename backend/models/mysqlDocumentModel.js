@@ -92,6 +92,25 @@ const applyUpdate = (doc, update) => {
 
 const normalizeId = (value) => String(value && value._id ? value._id : value);
 
+const normalizeCollectionTableName = (value) => {
+    const raw = String(value || '').trim().toLowerCase();
+    const table = raw.startsWith('mysql_') ? raw : `mysql_${raw}`;
+    if (!/^mysql_[a-z_][a-z0-9_]*$/.test(table)) {
+        throw new TypeError('Invalid collection name');
+    }
+    return table;
+};
+
+const getRegisteredDocumentModels = () =>
+    [...new Set(modelRegistry.values())].filter((model) => model && model.collectionName);
+
+const getDocumentModelForTable = (value) => {
+    const table = normalizeCollectionTableName(value);
+    const registered = getRegisteredDocumentModels().find((model) => model.collectionName === table);
+    if (registered) return registered;
+    return createDocumentModel(table.slice('mysql_'.length));
+};
+
 class Document {
     constructor(model, data) {
         Object.assign(this, data);
@@ -387,9 +406,19 @@ const createDocumentModel = (collectionName) => {
             return rows;
         }
     }
+    Model.collectionName = table;
     modelRegistry.set(collectionName.toLowerCase(), Model);
     modelRegistry.set(collectionName, Model);
     return Model;
 };
 
-module.exports = { createDocumentModel, getValue, setValue, matches, applyUpdate };
+module.exports = {
+    createDocumentModel,
+    getDocumentModelForTable,
+    getRegisteredDocumentModels,
+    normalizeCollectionTableName,
+    getValue,
+    setValue,
+    matches,
+    applyUpdate,
+};

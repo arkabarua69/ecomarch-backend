@@ -79,7 +79,7 @@ const buildOgMeta = async ({ pathname = '/', origin = '' } = {}) => {
     const config = (await loadStoreConfig()) || {};
     const seo = config.seo || {};
     const branding = config.branding || {};
-    const siteName = oneLine(branding.name, 80) || 'GeForce 69';
+    const siteName = oneLine(branding.name, 80) || 'GeForce HuB';
     // Full default title set in Admin → Config → General → Site Title.
     const siteTitle = oneLine(seo.siteTitle, 160);
 
