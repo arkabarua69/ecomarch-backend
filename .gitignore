@@ -1,0 +1,29 @@
+# dependencies
+node_modules
+
+# local env files
+.env
+.env.*
+!.env.example
+/backend/config/config.env
+
+# build output
+frontend/build
+
+# local archives
+*.zip
+
+# local database data
+.mongo-data
+
+# vercel link
+.vercel
+
+# runtime pid / process files
+*.pid
+
+*.log
+*.err
+.pw-profile
+.playwright-cli
+backend.local.err

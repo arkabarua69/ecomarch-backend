@@ -1,0 +1,44 @@
+{
+  "name": "flipkart",
+  "version": "1.0.0",
+  "description": "Full Stack Flipkart Ecommerce",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "server": "nodemon server.js",
+    "start:local": "node server.js",
+    "db:init": "node scripts/init-mysql.js",
+    "db:import:gadshop": "node scripts/import-gadshop-data.js",
+    "db:cleanup-demo": "node scripts/cleanup-demo-data.js",
+    "sitemap": "node scripts/generate-sitemap.js",
+    "images:migrate": "node scripts/migrate-images-to-database.js",
+    "frontend": "npm start --prefix frontend",
+    "dev": "concurrently \"npm run server\" \"npm run frontend\"",
+    "audit:security": "npm audit --omit=dev",
+    "check:syntax": "node --check server.js && node --check backend/app.js",
+    "render-postbuild": "NPM_CONFIG_PRODUCTION=false && npm install --prefix frontend && npm run build --prefix frontend"
+  },
+  "author": "Jigar Sable",
+  "license": "ISC",
+  "dependencies": {
+    "@sendgrid/mail": "^7.6.0",
+    "bcryptjs": "^2.4.3",
+    "body-parser": "^1.19.1",
+    "concurrently": "^7.6.0",
+    "cookie-parser": "^1.4.6",
+    "dotenv": "^14.2.0",
+    "express": "^4.17.2",
+    "express-fileupload": "^1.2.1",
+    "express-rate-limit": "^7.5.1",
+    "helmet": "^7.2.0",
+    "ioredis": "^5.4.2",
+    "jsonwebtoken": "^8.5.1",
+    "mysql2": "^3.27.0",
+    "rate-limit-redis": "^4.2.1",
+    "uuid": "^8.3.2",
+    "validator": "^13.7.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.2"
+  }
+}
